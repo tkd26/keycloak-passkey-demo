@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>完了</title>
+</head>
+<body>
+  <p>完了しました。</p>
+  <script>
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: "action-complete" }, location.origin);
+    } else {
+      // Opened at top level (e.g. directly): go back to the my page.
+      location.replace("/app/mypage");
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dummy App</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+    header { background: #2f3e57; color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; }
+    main { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    #login-frame { width: 100%; height: 640px; border: 1px solid #ccc; border-radius: 8px; background: #fff; }
+    table { border-collapse: collapse; }
+    th, td { text-align: left; padding: 4px 16px 4px 0; }
+    a.button, button { background: #3a6ee8; color: #fff; border: 0; border-radius: 4px; padding: 8px 16px; font-size: 14px; cursor: pointer; text-decoration: none; }
+    header nav { display: flex; gap: 8px; }
+    header a.button { background: #5a6b88; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Dummy App</strong>
+    <nav id="nav" hidden>
+      <a class="button" href="/app/mypage">マイページ</a>
+      <a id="logout" class="button" href="#">ログアウト</a>
+    </nav>
+  </header>
+  <main>
+    <section id="loading" class="card">読み込み中...</section>
+
+    <section id="anonymous" class="card" hidden>
+      <p>未ログインです。下のフレームからログインしてください。</p>
+      <iframe id="login-frame" title="Keycloak ログイン"></iframe>
+    </section>
+
+    <section id="authenticated" class="card" hidden>
+      <h2>ログイン中</h2>
+      <table>
+        <tr><th>ユーザー名</th><td id="c-username"></td></tr>
+        <tr><th>氏名</th><td id="c-name"></td></tr>
+        <tr><th>メール</th><td id="c-email"></td></tr>
+        <tr><th>sub</th><td id="c-sub"></td></tr>
+      </table>
+    </section>
+
+    <section id="error" class="card" hidden>
+      <p>エラーが発生しました: <span id="error-message"></span></p>
+    </section>
+  </main>
+
+  <script>
+    const LOGIN_COMPLETE_URL = "/app/protected/login-complete";
+    const ME_URL = "/app/protected/api/me";
+
+    function show(id) {
+      for (const s of ["loading", "anonymous", "authenticated", "error"]) {
+        document.getElementById(s).hidden = s !== id;
+      }
+    }
+
+    async function refresh() {
+      let res;
+      try {
+        // X-Requested-With makes mod_auth_openidc answer 401 instead of redirecting.
+        res = await fetch(ME_URL, {
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+      } catch (e) {
+        document.getElementById("error-message").textContent = e.message;
+        show("error");
+        return;
+      }
+
+      if (res.status === 401) {
+        document.getElementById("nav").hidden = true;
+        // Navigating the iframe to a protected URL makes mod_auth_openidc
+        // redirect the iframe to the Keycloak login page.
+        document.getElementById("login-frame").src = LOGIN_COMPLETE_URL;
+        show("anonymous");
+        return;
+      }
+      if (!res.ok) {
+        document.getElementById("error-message").textContent = "HTTP " + res.status;
+        show("error");
+        return;
+      }
+
+      const { claims } = await res.json();
+      document.getElementById("c-username").textContent = claims.preferred_username ?? "";
+      document.getElementById("c-name").textContent = claims.name ?? "";
+      document.getElementById("c-email").textContent = claims.email ?? "";
+      document.getElementById("c-sub").textContent = claims.sub ?? "";
+      document.getElementById("login-frame").removeAttribute("src");
+      document.getElementById("nav").hidden = false;
+      show("authenticated");
+    }
+
+    // Sent by login-complete.html inside the iframe once mod_auth_openidc has a session.
+    window.addEventListener("message", (ev) => {
+      if (ev.origin !== location.origin) return;
+      if (ev.data && ev.data.type === "login-complete") refresh();
+    });
+
+    document.getElementById("logout").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const after = encodeURIComponent(location.origin + "/app/");
+      location.href = "/app/protected/redirect_uri?logout=" + after;
+    });
+
+    refresh();
+  </script>
+</body>
+</html>

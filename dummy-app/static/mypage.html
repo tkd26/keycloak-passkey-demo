@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>マイページ - Dummy App</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+    header { background: #2f3e57; color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header nav { display: flex; gap: 8px; }
+    main { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    .card-head { display: flex; justify-content: space-between; align-items: center; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 8px 16px 8px 0; border-bottom: 1px solid #e3e5e8; }
+    td.actions { text-align: right; padding-right: 0; }
+    a.button, button { background: #3a6ee8; color: #fff; border: 0; border-radius: 4px; padding: 8px 16px; font-size: 14px; cursor: pointer; text-decoration: none; }
+    header a.button { background: #5a6b88; }
+    button.danger { background: #c9302c; }
+    dialog { width: min(720px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 8px; box-shadow: 0 8px 32px rgba(0,0,0,.3); }
+    dialog::backdrop { background: rgba(0,0,0,.4); }
+    .dialog-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid #e3e5e8; }
+    .dialog-head button { background: #5a6b88; }
+    #action-frame { display: block; width: 100%; height: 600px; border: 0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Dummy App</strong>
+    <nav>
+      <a class="button" href="/app/">トップ</a>
+      <a id="logout" class="button" href="#">ログアウト</a>
+    </nav>
+  </header>
+  <main>
+    <section class="card">
+      <div class="card-head">
+        <h2>パスキー</h2>
+        <button id="register" type="button">パスキーを登録</button>
+      </div>
+      <p id="status">読み込み中...</p>
+      <table id="passkeys" hidden>
+        <thead><tr><th>名前</th><th>登録日時</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <dialog id="action-dialog">
+    <div class="dialog-head">
+      <strong id="action-title"></strong>
+      <button id="action-close" type="button">閉じる</button>
+    </div>
+    <iframe id="action-frame" title="Keycloak"></iframe>
+  </dialog>
+
+  <script>
+    const ME_URL = "/app/protected/api/me";
+    const PASSKEYS_URL = "/app/protected/api/passkeys";
+    const ISSUER = location.origin + "/auth/realms/demo";
+    const ACTION_COMPLETE_URL = location.origin + "/app/protected/action-complete";
+    // X-Requested-With makes mod_auth_openidc answer 401 instead of redirecting.
+    const XHR = { headers: { "X-Requested-With": "XMLHttpRequest" }, credentials: "same-origin", cache: "no-store" };
+
+    const dialog = document.getElementById("action-dialog");
+    const frame = document.getElementById("action-frame");
+
+    function setStatus(text) {
+      const status = document.getElementById("status");
+      status.textContent = text;
+      status.hidden = !text;
+    }
+
+    async function load() {
+      let res;
+      try {
+        res = await fetch(PASSKEYS_URL, XHR);
+      } catch (e) {
+        setStatus("エラーが発生しました: " + e.message);
+        return;
+      }
+      if (res.status === 401) {
+        // Not logged in: log in on the top page first.
+        location.replace("/app/");
+        return;
+      }
+      if (!res.ok) {
+        setStatus("パスキーを取得できませんでした（HTTP " + res.status + "）");
+        return;
+      }
+      const { passkeys } = await res.json();
+      render(passkeys);
+    }
+
+    function render(passkeys) {
+      const table = document.getElementById("passkeys");
+      const tbody = table.querySelector("tbody");
+      tbody.replaceChildren();
+      for (const p of passkeys) {
+        const tr = document.createElement("tr");
+        const name = document.createElement("td");
+        name.textContent = p.label || "(名前なし)";
+        const created = document.createElement("td");
+        created.textContent = p.createdDate ? new Date(p.createdDate).toLocaleString("ja-JP") : "";
+        const actions = document.createElement("td");
+        actions.className = "actions";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "danger";
+        del.textContent = "削除";
+        del.addEventListener("click", () => startAction("delete_credential:" + p.id, "パスキーの削除"));
+        actions.append(del);
+        tr.append(name, created, actions);
+        tbody.append(tr);
+      }
+      table.hidden = passkeys.length === 0;
+      setStatus(passkeys.length === 0 ? "登録済みのパスキーはありません。" : "");
+    }
+
+    // Runs a Keycloak application initiated action (kc_action) in the modal iframe.
+    // mod_auth_openidc starts a new authorization request (third-party initiated login)
+    // with kc_action added, and returns to action-complete after the code exchange.
+    function startAction(kcAction, title) {
+      const params = new URLSearchParams({
+        iss: ISSUER,
+        target_link_uri: ACTION_COMPLETE_URL,
+        auth_request_params: new URLSearchParams({ kc_action: kcAction }).toString(),
+      });
+      document.getElementById("action-title").textContent = title;
+      frame.src = "/app/protected/redirect_uri?" + params;
+      dialog.showModal();
+    }
+
+    // Closing (button, Esc or completion) always reloads the list, since the action may
+    // have been completed or cancelled.
+    dialog.addEventListener("close", () => {
+      frame.removeAttribute("src");
+      load();
+    });
+    document.getElementById("action-close").addEventListener("click", () => dialog.close());
+
+    // Sent by action-complete.html inside the iframe when Keycloak has returned.
+    window.addEventListener("message", (ev) => {
+      if (ev.origin !== location.origin) return;
+      if (ev.data && ev.data.type === "action-complete" && dialog.open) dialog.close();
+    });
+
+    document.getElementById("register").addEventListener("click", () => {
+      startAction("webauthn-register-passwordless", "パスキーの登録");
+    });
+
+    document.getElementById("logout").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const after = encodeURIComponent(location.origin + "/app/");
+      location.href = "/app/protected/redirect_uri?logout=" + after;
+    });
+
+    load();
+  </script>
+</body>
+</html>

@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>外部設計書：Keycloak + mod_auth_openidc（リバースプロキシ方式）OIDC連携</title>
+<!-- Generated from external-design.md by build-html.py. Do not edit by hand. -->
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+    --border: #d8dee4; --accent: #2f5bd3; --code-bg: #eff1f3; --th-bg: #f0f3f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --surface: #171b21; --text: #e6e8eb; --muted: #9aa4ae;
+      --border: #2f3640; --accent: #7aa2ff; --code-bg: #222831; --th-bg: #1f252d;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 16px; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.75 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Meiryo, sans-serif; }
+  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); max-width: 1400px; margin: 0 auto; }
+  nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 24px 12px 24px 20px;
+    border-right: 1px solid var(--border); font-size: 13px; }
+  nav .nav-title { font-weight: 700; color: var(--muted); margin: 0 0 8px; font-size: 12px; letter-spacing: .05em; }
+  nav ul { list-style: none; margin: 0; padding: 0; }
+  nav li.l3 { padding-left: 14px; }
+  article a { color: var(--accent); overflow-wrap: anywhere; }
+  nav a { display: block; padding: 3px 8px; border-radius: 4px; color: var(--muted); text-decoration: none; line-height: 1.5; }
+  nav a:hover { background: var(--code-bg); color: var(--text); }
+  nav a.active { color: var(--accent); background: var(--code-bg); }
+  main { padding: 32px 48px 80px; min-width: 0; }
+  article { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 32px 40px; }
+  h1 { font-size: 26px; line-height: 1.4; margin: 0 0 20px; }
+  h2 { font-size: 21px; margin: 44px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--border); }
+  h3 { font-size: 17px; margin: 32px 0 8px; }
+  h4 { font-size: 15px; margin: 24px 0 6px; color: var(--muted); }
+  p, ul { margin: 8px 0; }
+  hr { border: 0; border-top: 1px solid var(--border); margin: 32px 0; }
+  code { font: 0.88em/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--code-bg);
+    padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  pre { background: var(--code-bg); padding: 12px 16px; border-radius: 6px; overflow-x: auto; line-height: 1.5; }
+  pre code { background: none; padding: 0; overflow-wrap: normal; }
+  .table-wrap { overflow-x: auto; margin: 12px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--th-bg); white-space: nowrap; }
+  td:first-child { white-space: nowrap; }
+  figure.diagram { margin: 16px 0; overflow-x: auto; }
+  pre.mermaid { background: var(--surface); border: 1px solid var(--border); text-align: center; }
+  pre.mermaid:not([data-processed]) { text-align: left; }
+  @media (max-width: 900px) {
+    .layout { display: block; }
+    nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 16px; }
+    main { padding: 16px; }
+    article { padding: 20px 16px; }
+    td:first-child { white-space: normal; }
+  }
+  @media print {
+    nav { display: none; }
+    .layout { display: block; }
+    main { padding: 0; }
+    article { border: 0; padding: 0; }
+    h2, h3, h4 { break-after: avoid; }
+    tr, figure, pre { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="目次">
+<p class="nav-title">目次</p>
+<ul>
+<li class="l2"><a href="#1-概要">1. 概要</a></li>
+<li class="l3"><a href="#1-1-目的">1.1 目的</a></li>
+<li class="l3"><a href="#1-2-前提-要件">1.2 前提・要件</a></li>
+<li class="l3"><a href="#1-3-用語">1.3 用語</a></li>
+<li class="l2"><a href="#2-システム構成">2. システム構成</a></li>
+<li class="l3"><a href="#2-1-構成図">2.1 構成図</a></li>
+<li class="l3"><a href="#2-2-コンポーネント一覧">2.2 コンポーネント一覧</a></li>
+<li class="l3"><a href="#2-3-同一オリジン構成の方針-r-3-r-4">2.3 同一オリジン構成の方針（R-3, R-4）</a></li>
+<li class="l2"><a href="#3-url-設計">3. URL 設計</a></li>
+<li class="l3"><a href="#3-1-ルーティング">3.1 ルーティング</a></li>
+<li class="l3"><a href="#3-2-外部-i-f-ブラウザから見える-url">3.2 外部 I/F（ブラウザから見える URL）</a></li>
+<li class="l2"><a href="#4-画面設計-ダミーアプリ">4. 画面設計（ダミーアプリ）</a></li>
+<li class="l3"><a href="#4-1-画面一覧">4.1 画面一覧</a></li>
+<li class="l3"><a href="#4-2-画面レイアウト">4.2 画面レイアウト</a></li>
+<li class="l3"><a href="#4-3-画面の振る舞い">4.3 画面の振る舞い</a></li>
+<li class="l3"><a href="#4-4-api-仕様-u-3-app-protected-api-me">4.4 API 仕様：U-3 <code>/app/protected/api/me</code></a></li>
+<li class="l3"><a href="#4-5-api-仕様-u-10-app-protected-api-passkeys">4.5 API 仕様：U-10 <code>/app/protected/api/passkeys</code></a></li>
+<li class="l2"><a href="#5-認証-ログアウト方式">5. 認証・ログアウト方式</a></li>
+<li class="l3"><a href="#5-1-ログインフロー-iframe-内-authorization-code-flow-pkce">5.1 ログインフロー（iframe 内 Authorization Code Flow + PKCE）</a></li>
+<li class="l3"><a href="#5-2-ログアウトフロー-rp-initiated-logout">5.2 ログアウトフロー（RP-Initiated Logout）</a></li>
+<li class="l3"><a href="#5-3-未認証リクエストの扱い-app-protected">5.3 未認証リクエストの扱い（<code>/app/protected/*</code>）</a></li>
+<li class="l3"><a href="#5-4-アプリへ引き渡す情報">5.4 アプリへ引き渡す情報</a></li>
+<li class="l3"><a href="#5-5-パスキー認証-r-6">5.5 パスキー認証（R-6）</a></li>
+<li class="l3"><a href="#5-6-マイページでのパスキー管理-r-7">5.6 マイページでのパスキー管理（R-7）</a></li>
+<li class="l3"><a href="#5-7-パスキーの利用パターンと振る舞い">5.7 パスキーの利用パターンと振る舞い</a></li>
+<li class="l2"><a href="#6-設定仕様">6. 設定仕様</a></li>
+<li class="l3"><a href="#6-1-keycloak">6.1 Keycloak</a></li>
+<li class="l3"><a href="#6-2-mod_auth_openidc-apache-keycloak-proxy-conf">6.2 mod_auth_openidc（<code>apache/keycloak-proxy.conf</code>）</a></li>
+<li class="l3"><a href="#6-3-環境変数-env">6.3 環境変数（<code>.env</code>）</a></li>
+<li class="l2"><a href="#7-セキュリティ上の考慮事項">7. セキュリティ上の考慮事項</a></li>
+<li class="l2"><a href="#8-制約事項-運用上の注意">8. 制約事項・運用上の注意</a></li>
+</ul>
+</nav>
+<main>
+<article>
+<h1>外部設計書：Keycloak + mod_auth_openidc（リバースプロキシ方式）OIDC連携</h1>
+<div class="table-wrap"><table><thead><tr><th>項目</th><th>内容</th></tr></thead><tbody><tr><td>文書バージョン</td><td>1.4（パスキーの性質の根拠として WebAuthn 仕様の記載内容を追加）</td></tr><tr><td>作成日</td><td>2026-10-18</td></tr><tr><td>対象構成</td><td><code>docker-compose.yml</code> 一式（本リポジトリ）</td></tr></tbody></table></div>
+<hr>
+<h2 id="1-概要">1. 概要</h2>
+<h3 id="1-1-目的">1.1 目的</h3>
+<p>Keycloak を OpenID Provider（OP）とし、Apache HTTP Server の <code>mod_auth_openidc</code> を Relying Party（RP）とするリバースプロキシ方式の認証基盤を構築する。保護対象の業務アプリ（本構成ではダミーアプリ）は自身で OIDC を実装せず、Apache が付与する HTTP ヘッダーだけでユーザーを識別する。</p>
+<h3 id="1-2-前提-要件">1.2 前提・要件</h3>
+<div class="table-wrap"><table><thead><tr><th>No</th><th>要件</th></tr></thead><tbody><tr><td>R-1</td><td>Keycloak のバージョンは <strong>26.8.1</strong> とする。</td></tr><tr><td>R-2</td><td>OIDC クライアント（RP）は Apache の <code>mod_auth_openidc</code> で構築し、アプリの前段にリバースプロキシとして配置する。</td></tr><tr><td>R-3</td><td>ダミーアプリは、Keycloak のログイン画面を <strong>iframe 内に表示</strong> してログインさせる。</td></tr><tr><td>R-4</td><td>ダミーアプリと Keycloak は <strong>同一ドメイン名・同一サブドメイン（同一ホスト名）</strong> で公開する。</td></tr><tr><td>R-5</td><td>Keycloak の管理コンソールは <code>/auth</code> 配下でのみ公開し、<strong>日本語</strong> で表示する。</td></tr><tr><td>R-6</td><td>ログインフローに <strong>パスキー（WebAuthn）による認証</strong> を組み込む。</td></tr><tr><td>R-7</td><td>ログイン後にアクセスできる <strong>マイページ</strong> で、ユーザー自身がパスキーを <strong>登録・削除</strong> できる。Keycloak の画面はモーダル内の iframe に表示する。</td></tr></tbody></table></div>
+<h3 id="1-3-用語">1.3 用語</h3>
+<div class="table-wrap"><table><thead><tr><th>用語</th><th>説明</th></tr></thead><tbody><tr><td>OP</td><td>OpenID Provider。本構成では Keycloak。</td></tr><tr><td>RP</td><td>Relying Party。本構成では Apache + mod_auth_openidc。</td></tr><tr><td>パスキー</td><td>WebAuthn の発見可能なクレデンシャル（Discoverable Credential）。ユーザー名・パスワードなしで認証できる。</td></tr><tr><td>Conditional UI</td><td>ユーザー名入力欄の自動入力候補にパスキーを表示する WebAuthn の仕組み（<code>mediation: &quot;conditional&quot;</code>）。</td></tr><tr><td>同一オリジン</td><td>スキーム・ホスト・ポートがすべて一致すること。本構成では <code>https://example.com</code>。</td></tr><tr><td>フロントチャネル</td><td>ブラウザを経由する通信（認可リクエスト、ログイン画面、ログアウト）。</td></tr><tr><td>バックチャネル</td><td>ブラウザを経由しないサーバ間通信（トークン取得、JWKS、UserInfo、Account REST API）。</td></tr><tr><td>AIA</td><td>Application Initiated Action。認可リクエストに <code>kc_action</code> を付けて、Keycloak の必須アクション（パスキー登録・クレデンシャル削除等）をアプリから起動する仕組み。</td></tr><tr><td>Account REST API</td><td>Keycloak がユーザー本人向けに提供する REST API（<code>/auth/realms/{realm}/account/*</code>）。本人のアクセストークンで呼び出す。</td></tr></tbody></table></div>
+<hr>
+<h2 id="2-システム構成">2. システム構成</h2>
+<h3 id="2-1-構成図">2.1 構成図</h3>
+<figure class="diagram"><pre class="mermaid">flowchart LR
+    B[ブラウザ]
+
+    subgraph docker[Docker ネットワーク keycloak-net]
+        A[&quot;apache&lt;br/&gt;Apache 2.4 + mod_auth_openidc 2.4.17&lt;br/&gt;:80 / :443&quot;]
+        D[&quot;dummy-app&lt;br/&gt;Python :8000&quot;]
+        K[&quot;keycloak&lt;br/&gt;Keycloak 26.8.1 :8080&lt;br/&gt;パス /auth&quot;]
+        I[&quot;keycloak-init&lt;br/&gt;起動時設定（ワンショット）&quot;]
+        P[(&quot;postgres&lt;br/&gt;PostgreSQL 16&quot;)]
+    end
+
+    AUTHN[&quot;認証器&lt;br/&gt;Windows Hello / スマートフォン等&quot;]
+    B &lt;-. &quot;WebAuthn&quot; .-&gt; AUTHN
+
+    B -- &quot;HTTPS https://example.com&quot; --&gt; A
+    A -- &quot;/app/* （/app/protected/* は認証必須）&quot; --&gt; D
+    A -- &quot;/auth/*&quot; --&gt; K
+    A -. &quot;バックチャネル&lt;br/&gt;token / certs / userinfo&quot; .-&gt; K
+    D -. &quot;バックチャネル&lt;br/&gt;Account REST API&quot; .-&gt; K
+    K --&gt; P
+    I -. &quot;kcadm（管理 API）&quot; .-&gt; K</pre></figure>
+<h3 id="2-2-コンポーネント一覧">2.2 コンポーネント一覧</h3>
+<div class="table-wrap"><table><thead><tr><th>コンテナ</th><th>イメージ</th><th>役割</th><th>外部公開</th></tr></thead><tbody><tr><td><code>apache</code></td><td><code>debian:trixie-slim</code> + <code>apache2</code> 2.4 + <code>libapache2-mod-auth-openidc</code> 2.4.17</td><td>TLS 終端、パスによる振り分け、OIDC RP</td><td>80, 443</td></tr><tr><td><code>keycloak</code></td><td><code>quay.io/keycloak/keycloak:26.8.1</code></td><td>OP（認証・トークン発行・ログイン画面）</td><td>なし（Apache 経由のみ）</td></tr><tr><td><code>dummy-app</code></td><td><code>python:3.13-alpine</code>（標準ライブラリのみ）</td><td>保護対象アプリ。iframe でログイン画面を表示。マイページでパスキーを管理</td><td>なし（Apache 経由のみ）</td></tr><tr><td><code>keycloak-init</code></td><td><code>quay.io/keycloak/keycloak:26.8.1</code>（<code>kcadm.sh</code>）</td><td>起動のたびに master レルムの設定（管理コンソール日本語化）を適用して終了する</td><td>なし</td></tr><tr><td><code>postgres</code></td><td><code>postgres:16-alpine</code></td><td>Keycloak の DB</td><td>なし</td></tr></tbody></table></div>
+<p>TLS 証明書は <code>apache/gen-certs.sh</code> で作成した <code>example.com</code> 専用のローカル CA 署名の証明書を、<code>apache/certs/</code> から Apache にマウントする（パスキー利用のため。5.5.4 参照）。</p>
+<h3 id="2-3-同一オリジン構成の方針-r-3-r-4">2.3 同一オリジン構成の方針（R-3, R-4）</h3>
+<p>Keycloak とダミーアプリを <strong>同一ホスト <code>example.com</code> 上のパスで振り分ける</strong>。これにより以下が成立する。</p>
+<ul><li>Keycloak のログイン画面は既定で <code>X-Frame-Options: SAMEORIGIN</code> / <code>Content-Security-Policy: frame-ancestors &#x27;self&#x27;</code> を返す。親ページ（ダミーアプリ）と同一オリジンなので、<strong>Keycloak 側のセキュリティヘッダーを緩めずに</strong> iframe 表示できる。</li><li>iframe 内で発行される Keycloak の Cookie（<code>KEYCLOAK_SESSION</code> 等）と mod_auth_openidc の Cookie はどちらも <strong>ファーストパーティ Cookie</strong> になり、ブラウザのサードパーティ Cookie 制限の影響を受けない。</li></ul>
+<hr>
+<h2 id="3-url-設計">3. URL 設計</h2>
+<p>公開ベース URL：<code>PUBLIC_BASE_URL</code>（既定 <code>https://example.com</code>）</p>
+<h3 id="3-1-ルーティング">3.1 ルーティング</h3>
+<p>Apache は上から順に評価する。</p>
+<div class="table-wrap"><table><thead><tr><th>パス</th><th>転送先</th><th>認証</th><th>説明</th></tr></thead><tbody><tr><td><code>/app/protected/*</code></td><td><code>dummy-app:8000</code></td><td><strong>必須</strong>（mod_auth_openidc）</td><td>保護対象。未認証時の挙動は 5.3 を参照。</td></tr><tr><td><code>/app/protected/redirect_uri</code></td><td>（mod_auth_openidc が処理）</td><td>―</td><td>OIDC コールバック、ログアウト。アプリには転送されない。</td></tr><tr><td><code>/app/*</code></td><td><code>dummy-app:8000</code></td><td>不要</td><td>ダミーアプリの公開ページ。</td></tr><tr><td><code>/auth/*</code></td><td><code>keycloak:8080/auth/*</code></td><td>―（Keycloak 自身）</td><td>Keycloak 全機能（<code>/auth/realms/*</code>, <code>/auth/admin/*</code>, <code>/auth/resources/*</code> 等）。<code>KC_HTTP_RELATIVE_PATH=/auth</code>。</td></tr><tr><td><code>/</code></td><td>―</td><td>―</td><td><code>/app/</code> へ 302 リダイレクト。</td></tr><tr><td>上記以外（<code>/admin</code>, <code>/realms</code> 等）</td><td>―</td><td>―</td><td>404。Keycloak の管理コンソールは <code>/auth/admin/</code> 以外からはアクセスできない。</td></tr><tr><td><code>http://example.com/*</code></td><td>―</td><td>―</td><td><code>https://example.com/</code> へ 301 リダイレクト。</td></tr></tbody></table></div>
+<h3 id="3-2-外部-i-f-ブラウザから見える-url">3.2 外部 I/F（ブラウザから見える URL）</h3>
+<div class="table-wrap"><table><thead><tr><th>No</th><th>URL</th><th>メソッド</th><th>提供元</th><th>説明</th></tr></thead><tbody><tr><td>U-1</td><td><code>/app/</code></td><td>GET</td><td>dummy-app</td><td>トップ画面（SC-1 / SC-2）</td></tr><tr><td>U-2</td><td><code>/app/protected/login-complete</code></td><td>GET</td><td>dummy-app</td><td>iframe 内のログイン完了画面（SC-3）</td></tr><tr><td>U-3</td><td><code>/app/protected/api/me</code></td><td>GET</td><td>dummy-app</td><td>ログインユーザー情報 API（JSON）</td></tr><tr><td>U-9</td><td><code>/app/mypage</code></td><td>GET</td><td>dummy-app</td><td>マイページ（SC-4）</td></tr><tr><td>U-10</td><td><code>/app/protected/api/passkeys</code></td><td>GET</td><td>dummy-app</td><td>パスキー一覧 API（JSON）</td></tr><tr><td>U-11</td><td><code>/app/protected/action-complete</code></td><td>GET</td><td>dummy-app</td><td>モーダル iframe 内の AIA 完了画面（SC-5）</td></tr><tr><td>U-12</td><td><code>/app/protected/redirect_uri?iss=&lt;issuer&gt;&amp;target_link_uri=&lt;URL&gt;&amp;auth_request_params=&lt;params&gt;</code></td><td>GET</td><td>mod_auth_openidc</td><td>AIA 用の認可リクエスト開始（サードパーティ起動ログイン）</td></tr><tr><td>U-4</td><td><code>/app/protected/redirect_uri</code></td><td>GET</td><td>mod_auth_openidc</td><td>認可コード受信</td></tr><tr><td>U-5</td><td><code>/app/protected/redirect_uri?logout=&lt;URL&gt;</code></td><td>GET</td><td>mod_auth_openidc</td><td>ログアウト開始</td></tr><tr><td>U-6</td><td><code>/auth/realms/demo/protocol/openid-connect/auth</code></td><td>GET/POST</td><td>Keycloak</td><td>認可エンドポイント（ログイン画面）</td></tr><tr><td>U-7</td><td><code>/auth/realms/demo/protocol/openid-connect/logout</code></td><td>GET</td><td>Keycloak</td><td>エンドセッションエンドポイント</td></tr><tr><td>U-8</td><td><code>/auth/admin/</code></td><td>GET</td><td>Keycloak</td><td>管理コンソール（<code>/auth</code> は <code>/auth/admin/master/console/</code> へリダイレクト）</td></tr></tbody></table></div>
+<hr>
+<h2 id="4-画面設計-ダミーアプリ">4. 画面設計（ダミーアプリ）</h2>
+<h3 id="4-1-画面一覧">4.1 画面一覧</h3>
+<div class="table-wrap"><table><thead><tr><th>ID</th><th>画面名</th><th>URL</th><th>表示条件</th></tr></thead><tbody><tr><td>SC-1</td><td>トップ（未ログイン）</td><td><code>/app/</code></td><td>U-3 が 401 を返したとき</td></tr><tr><td>SC-2</td><td>トップ（ログイン中）</td><td><code>/app/</code></td><td>U-3 が 200 を返したとき</td></tr><tr><td>SC-3</td><td>ログイン完了（iframe 内）</td><td><code>/app/protected/login-complete</code></td><td>iframe 内でログインが完了したとき</td></tr><tr><td>SC-K</td><td>Keycloak ログイン画面</td><td>U-6</td><td>SC-1 の iframe 内に表示。パスワード入力欄、パスキー自動入力、「Sign in with Passkey」ボタンを持つ</td></tr><tr><td>SC-K2</td><td>Keycloak パスキー登録画面</td><td>Keycloak（必須アクション / AIA）</td><td>パスキー未登録で登録が要求されているユーザーがパスワードでログインした直後、iframe 内に表示。SC-4 の［パスキーを登録］でもモーダル iframe 内に表示</td></tr><tr><td>SC-4</td><td>マイページ</td><td><code>/app/mypage</code></td><td>ログイン中（U-10 が 200）。未ログイン（401）なら <code>/app/</code> へ遷移</td></tr><tr><td>SC-5</td><td>AIA 完了（モーダル iframe 内）</td><td><code>/app/protected/action-complete</code></td><td>モーダル iframe 内で AIA が完了・キャンセルされたとき</td></tr><tr><td>SC-K3</td><td>Keycloak クレデンシャル削除確認画面</td><td>Keycloak（AIA <code>delete_credential</code>）</td><td>SC-4 の［削除］でモーダル iframe 内に表示</td></tr><tr><td>SC-K4</td><td>Keycloak 再認証画面</td><td>Keycloak</td><td>AIA 実行時、前回の認証から一定時間（必須アクションの <code>max_auth_age</code>、既定 300 秒）を過ぎていればモーダル iframe 内に表示</td></tr></tbody></table></div>
+<h3 id="4-2-画面レイアウト">4.2 画面レイアウト</h3>
+<pre><code>SC-1 トップ（未ログイン）                 SC-2 トップ（ログイン中）
++--------------------------------------+  +--------------------------------------+
+| Dummy App                            |  | Dummy App   [マイページ][ログアウト] |
++--------------------------------------+  +--------------------------------------+
+| 未ログインです。下のフレームから...  |  | ログイン中                           |
+| +----------------------------------+ |  |   ユーザー名  demo                   |
+| |  iframe                          | |  |   氏名        Demo User              |
+| |  (SC-K Keycloak ログイン画面)    | |  |   メール      demo@example.com       |
+| |   ユーザー名 [          ]        | |  |   sub         b45a36bb-...           |
+| |   パスワード [          ]        | |  |                                      |
+| |   [ サインイン ]                 | |  |                                      |
+| +----------------------------------+ |  |                                      |
++--------------------------------------+  +--------------------------------------+
+
+SC-4 マイページ                           SC-4 + モーダル（登録 / 削除時）
++--------------------------------------+  +--------------------------------------+
+| Dummy App       [トップ][ログアウト] |  | +----------------------------------+ |
++--------------------------------------+  | | パスキーの登録          [閉じる] | |
+| パスキー             [パスキーを登録] |  | +----------------------------------+ |
+|  名前       登録日時                 |  | | iframe                           | |
+|  MyPhone    2026/10/18 12:00  [削除] |  | | (SC-K2 / SC-K3 / SC-K4)          | |
+|  Laptop     2026/10/18 13:00  [削除] |  | +----------------------------------+ |
++--------------------------------------+  +--------------------------------------+</code></pre>
+<h3 id="4-3-画面の振る舞い">4.3 画面の振る舞い</h3>
+<div class="table-wrap"><table><thead><tr><th>契機</th><th>動作</th></tr></thead><tbody><tr><td>SC-1/SC-2 表示時</td><td><code>fetch(U-3)</code> を <code>X-Requested-With: XMLHttpRequest</code> 付きで実行。401 なら SC-1、200 なら SC-2 を表示。</td></tr><tr><td>SC-1 表示時</td><td>iframe の <code>src</code> に U-2 を設定。mod_auth_openidc が iframe を Keycloak（U-6）へリダイレクトし、ログイン画面が iframe 内に表示される。</td></tr><tr><td>iframe 内でログイン完了</td><td>iframe が U-4 → U-2 と遷移。SC-3 が <code>window.parent.postMessage({type:&quot;login-complete&quot;}, origin)</code> で親へ通知する。</td></tr><tr><td>親が通知を受信</td><td>送信元オリジンが自オリジンと一致する場合のみ受理し、U-3 を再取得して SC-2 へ切り替える。iframe は破棄する。</td></tr><tr><td>[ログアウト] 押下</td><td>トップレベルで U-5（<code>logout=&lt;PUBLIC_BASE_URL&gt;/app/</code>）へ遷移する。</td></tr><tr><td>SC-3 を直接開いた場合</td><td>親フレームがないため <code>/app/</code> へ遷移する。</td></tr><tr><td>SC-2［マイページ］押下</td><td>SC-4 へ遷移する。</td></tr><tr><td>SC-4 表示時</td><td><code>fetch(U-10)</code> を <code>X-Requested-With: XMLHttpRequest</code> 付きで実行。200 なら一覧を表示、401 なら <code>/app/</code> へ遷移する。</td></tr><tr><td>SC-4［パスキーを登録］押下</td><td>モーダル（<code>&lt;dialog&gt;</code>）を開き、iframe の <code>src</code> に U-12（<code>auth_request_params=kc_action=webauthn-register-passwordless</code>）を設定する。流れは 5.6 参照。</td></tr><tr><td>SC-4［削除］押下</td><td>モーダルを開き、iframe の <code>src</code> に U-12（<code>auth_request_params=kc_action=delete_credential:&lt;クレデンシャル ID&gt;</code>）を設定する。削除の確認は Keycloak の SC-K3 で行う。</td></tr><tr><td>モーダル iframe 内で AIA 完了・キャンセル</td><td>iframe が U-4 → U-11 と遷移し、SC-5 が <code>postMessage({type:&quot;action-complete&quot;}, origin)</code> で親へ通知する。</td></tr><tr><td>親が通知を受信 / ［閉じる］/ Esc</td><td>モーダルを閉じて iframe を破棄し、U-10 を再取得して一覧を更新する。</td></tr><tr><td>SC-5 を直接開いた場合</td><td>親フレームがないため <code>/app/mypage</code> へ遷移する。</td></tr></tbody></table></div>
+<h3 id="4-4-api-仕様-u-3-app-protected-api-me">4.4 API 仕様：U-3 <code>/app/protected/api/me</code></h3>
+<ul><li>認証済み：<code>200 OK</code><pre><code class="language-json">{
+  &quot;remote_user&quot;: &quot;demo&quot;,
+  &quot;claims&quot;: {
+    &quot;sub&quot;: &quot;b45a36bb-1518-43fc-b7ba-df177c4d0309&quot;,
+    &quot;preferred_username&quot;: &quot;demo&quot;,
+    &quot;name&quot;: &quot;Demo User&quot;,
+    &quot;email&quot;: &quot;demo@example.com&quot;
+  }
+}</code></pre></li><li>未認証：<code>401 Unauthorized</code>（mod_auth_openidc が応答。リダイレクトはしない）</li></ul>
+<h3 id="4-5-api-仕様-u-10-app-protected-api-passkeys">4.5 API 仕様：U-10 <code>/app/protected/api/passkeys</code></h3>
+<p>dummy-app が mod_auth_openidc から受け取ったアクセストークン（<code>OIDC_access_token</code> ヘッダー）で、バックチャネルの Account REST API <code>GET http://keycloak:8080/auth/realms/demo/account/credentials?type=webauthn-passwordless</code> を呼び出し、パスキーだけを返す。</p>
+<ul><li>認証済み：<code>200 OK</code>（<code>createdDate</code> は UNIX 時刻（ミリ秒）。<code>label</code> は登録時に付けた名前）<pre><code class="language-json">{
+  &quot;passkeys&quot;: [
+    { &quot;id&quot;: &quot;626a43ad-2dbe-4d85-b496-23a7d39ebec0&quot;, &quot;label&quot;: &quot;MyPhone&quot;, &quot;createdDate&quot;: 1792293539320 }
+  ]
+}</code></pre></li><li>未認証：<code>401 Unauthorized</code>（mod_auth_openidc が応答）</li><li>Keycloak に接続できない、または Account REST API がエラーを返した：<code>502 Bad Gateway</code></li></ul>
+<hr>
+<h2 id="5-認証-ログアウト方式">5. 認証・ログアウト方式</h2>
+<h3 id="5-1-ログインフロー-iframe-内-authorization-code-flow-pkce">5.1 ログインフロー（iframe 内 Authorization Code Flow + PKCE）</h3>
+<figure class="diagram"><pre class="mermaid">sequenceDiagram
+    autonumber
+    participant U as ブラウザ（親: /app/）
+    participant F as ブラウザ（iframe）
+    participant A as Apache + mod_auth_openidc
+    participant D as dummy-app
+    participant K as Keycloak
+
+    U-&gt;&gt;A: GET /app/
+    A-&gt;&gt;D: プロキシ
+    D--&gt;&gt;U: SC-1（HTML）
+    U-&gt;&gt;A: fetch /app/protected/api/me（XHR）
+    A--&gt;&gt;U: 401（未認証）
+    U-&gt;&gt;F: iframe src=/app/protected/login-complete
+    F-&gt;&gt;A: GET /app/protected/login-complete（Sec-Fetch-Dest: iframe）
+    A--&gt;&gt;F: 302 → /auth/realms/demo/.../auth（state, nonce, PKCE）
+    F-&gt;&gt;A: GET 認可エンドポイント
+    A-&gt;&gt;K: プロキシ
+    K--&gt;&gt;F: ログイン画面（X-Frame-Options: SAMEORIGIN）
+    F-&gt;&gt;K: POST ユーザー名/パスワード（Apache 経由）
+    K--&gt;&gt;F: 302 → /app/protected/redirect_uri?code=...
+    F-&gt;&gt;A: GET redirect_uri
+    A-&gt;&gt;K: POST /token（バックチャネル、client_secret_basic）
+    K--&gt;&gt;A: ID トークン / アクセストークン
+    A-&gt;&gt;K: GET /userinfo（バックチャネル）
+    A--&gt;&gt;F: 302 → /app/protected/login-complete（セッション Cookie 発行）
+    F-&gt;&gt;A: GET /app/protected/login-complete
+    A-&gt;&gt;D: プロキシ（OIDC_CLAIM_* ヘッダー付与）
+    D--&gt;&gt;F: SC-3
+    F-&gt;&gt;U: postMessage(&quot;login-complete&quot;)
+    U-&gt;&gt;A: fetch /app/protected/api/me
+    A-&gt;&gt;D: プロキシ（OIDC_CLAIM_* ヘッダー付与）
+    D--&gt;&gt;U: 200 JSON → SC-2 表示</pre></figure>
+<h3 id="5-2-ログアウトフロー-rp-initiated-logout">5.2 ログアウトフロー（RP-Initiated Logout）</h3>
+<figure class="diagram"><pre class="mermaid">sequenceDiagram
+    autonumber
+    participant U as ブラウザ
+    participant A as Apache + mod_auth_openidc
+    participant K as Keycloak
+
+    U-&gt;&gt;A: GET /app/protected/redirect_uri?logout=https://example.com/app/
+    A--&gt;&gt;U: 302 → /auth/realms/demo/.../logout?id_token_hint=...&amp;post_logout_redirect_uri=...（RP セッション破棄）
+    U-&gt;&gt;K: GET エンドセッションエンドポイント（Apache 経由）
+    K--&gt;&gt;U: 302 → /app/（Keycloak セッション破棄）
+    U-&gt;&gt;A: GET /app/ → SC-1</pre></figure>
+<h3 id="5-3-未認証リクエストの扱い-app-protected">5.3 未認証リクエストの扱い（<code>/app/protected/*</code>）</h3>
+<p>mod_auth_openidc は既定で、<code>Sec-Fetch-Dest</code> が <code>document</code> 以外のリクエストを「ブラウザ遷移ではない」と判定し、ログイン画面へリダイレクトせずに 401 を返す。iframe 内でログインを開始するには <code>iframe</code> も遷移として扱う必要があるため、<code>OIDCUnAuthAction</code> の判定式を以下のとおり変更している（mod_auth_openidc 同梱サンプルに記載の方法）。</p>
+<div class="table-wrap"><table><thead><tr><th>リクエストの種類</th><th>判定</th><th>応答</th></tr></thead><tbody><tr><td>トップレベル遷移（<code>Sec-Fetch-Dest: document</code>）</td><td>認証開始</td><td>302 → Keycloak</td></tr><tr><td>iframe 内遷移（<code>Sec-Fetch-Dest: iframe</code>）</td><td>認証開始</td><td>302 → Keycloak</td></tr><tr><td><code>X-Requested-With: XMLHttpRequest</code></td><td>非ブラウザ</td><td>401</td></tr><tr><td><code>Sec-Fetch-Mode</code> が <code>navigate</code> 以外（fetch / 画像等）</td><td>非ブラウザ</td><td>401</td></tr><tr><td><code>Accept</code> に <code>text/html</code> / <code>application/xhtml+xml</code> / <code>*/*</code> を含まない</td><td>非ブラウザ</td><td>401</td></tr></tbody></table></div>
+<h3 id="5-4-アプリへ引き渡す情報">5.4 アプリへ引き渡す情報</h3>
+<p>mod_auth_openidc は認証済みリクエストに以下のヘッダーを付与してダミーアプリへ転送する。クライアントが同名ヘッダーを送ってきた場合は mod_auth_openidc が除去してから付与する（<code>/app/protected/*</code> のみ）。</p>
+<div class="table-wrap"><table><thead><tr><th>ヘッダー</th><th>内容</th></tr></thead><tbody><tr><td><code>OIDC_CLAIM_sub</code></td><td>ユーザー ID</td></tr><tr><td><code>OIDC_CLAIM_preferred_username</code></td><td>ユーザー名</td></tr><tr><td><code>OIDC_CLAIM_name</code></td><td>氏名</td></tr><tr><td><code>OIDC_CLAIM_email</code></td><td>メールアドレス</td></tr><tr><td><code>OIDC_CLAIM_*</code></td><td>その他 ID トークン / UserInfo のクレーム</td></tr><tr><td><code>X-Remote-User</code></td><td><code>REMOTE_USER</code>（<code>preferred_username</code>）</td></tr><tr><td><code>OIDC_access_token</code></td><td>アクセストークン（<code>OIDCPassAccessToken On</code>）。U-10 で Account REST API を呼ぶために使う。有効期限の 30 秒前に mod_auth_openidc がリフレッシュトークンで更新する（<code>OIDCRefreshAccessTokenBeforeExpiry 30</code>）</td></tr></tbody></table></div>
+<p>ダミーアプリは <strong><code>/app/protected/*</code> で受け取ったヘッダーだけを信頼する</strong>。<code>/app/*</code>（公開）では mod_auth_openidc を通らないため、同名ヘッダーを信頼してはならない。</p>
+<hr>
+<h3 id="5-5-パスキー認証-r-6">5.5 パスキー認証（R-6）</h3>
+<h4 id="5-5-1-認証方式">5.5.1 認証方式</h4>
+<p>Keycloak 26.8.1 の標準機能（<code>PASSKEYS</code> フィーチャー、既定で有効）を使い、demo レルムのパスワードレス WebAuthn ポリシーで <strong>パスキーを有効化</strong>（<code>webAuthnPolicyPasswordlessPasskeysEnabled=true</code>）する。ブラウザフロー（認証フロー定義）は既定のまま変更せず、ユーザー名・パスワード画面にパスキー認証が組み込まれる。</p>
+<div class="table-wrap"><table><thead><tr><th>ログイン方法</th><th>操作</th><th>備考</th></tr></thead><tbody><tr><td>パスキー（自動入力）</td><td>ユーザー名欄をクリックし、ブラウザが表示するパスキー候補を選ぶ</td><td>Conditional UI。ユーザー名・パスワードの入力不要</td></tr><tr><td>パスキー（ボタン）</td><td>「Sign in with Passkey」を押し、OS のダイアログで認証する</td><td>ユーザー名・パスワードの入力不要</td></tr><tr><td>パスワード</td><td>ユーザー名とパスワードを入力する</td><td>従来どおり利用可能</td></tr></tbody></table></div>
+<p>パスキーはユーザー検証（生体認証・PIN）必須のため、パスキー単独で多要素相当の認証となる。</p>
+<h4 id="5-5-2-パスキーの登録">5.5.2 パスキーの登録</h4>
+<div class="table-wrap"><table><thead><tr><th>方法</th><th>説明</th></tr></thead><tbody><tr><td>マイページ（SC-4）</td><td>ユーザー自身が［パスキーを登録］［削除］から AIA で登録・削除する（5.6）。</td></tr><tr><td>必須アクション</td><td>ユーザーに必須アクション「Webauthn Register Passwordless」（<code>webauthn-register-passwordless</code>）を設定すると、次回パスワードログイン直後に SC-K2 が表示される。テストユーザー <code>demo</code> には初期状態で設定済み。登録完了で必須アクションは解除される。</td></tr><tr><td>アカウントコンソール</td><td>ユーザー自身が <code>/auth/realms/demo/account/</code> の「サインイン」から追加・削除する（マイページと同じ操作ができる）。</td></tr><tr><td>管理コンソール</td><td>管理者がユーザー詳細の「必須アクション」に設定する、または「クレデンシャル」タブから削除する。</td></tr></tbody></table></div>
+<h4 id="5-5-3-ログインフロー-パスキー">5.5.3 ログインフロー（パスキー）</h4>
+<figure class="diagram"><pre class="mermaid">sequenceDiagram
+    autonumber
+    participant U as ブラウザ（親: /app/）
+    participant F as ブラウザ（iframe）
+    participant N as 認証器
+    participant A as Apache + mod_auth_openidc
+    participant K as Keycloak
+
+    Note over U,K: 5.1 の手順 1〜10 と同様に、iframe から Keycloak の認可エンドポイントへ遷移する
+    K--&gt;&gt;F: SC-K（WebAuthn チャレンジを含む）
+    F-&gt;&gt;N: navigator.credentials.get()（rpId=example.com、userVerification=required）
+    N--&gt;&gt;F: 署名付きアサーション（ユーザーハンドル含む）
+    F-&gt;&gt;K: POST アサーション（Apache 経由）
+    K-&gt;&gt;K: 署名・チャレンジ・オリジン検証、ユーザー特定
+    K--&gt;&gt;F: 302 → /app/protected/redirect_uri?code=...
+    Note over U,K: 以降は 5.1 の手順 14 以降と同じ（トークン取得 → postMessage → SC-2）</pre></figure>
+<h4 id="5-5-4-前提条件">5.5.4 前提条件</h4>
+<div class="table-wrap"><table><thead><tr><th>項目</th><th>内容</th></tr></thead><tbody><tr><td>安全なコンテキスト</td><td>WebAuthn は HTTPS 必須。さらに Chrome / Edge は <strong>証明書エラーのあるページで WebAuthn を拒否する</strong>。そのため自己署名証明書ではなく、ローカル CA（<code>apache/certs/ca.crt</code>）をブラウザ側 OS に信頼させたうえで、その CA が署名したサーバー証明書を使う。</td></tr><tr><td>RP ID</td><td><code>example.com</code>（ポリシーの RP ID は空欄＝アクセス中のホスト名）。ホスト名を変更すると既存のパスキーは使えなくなる。</td></tr><tr><td>iframe</td><td>WebAuthn の Permissions Policy（<code>publickey-credentials-get</code> / <code>publickey-credentials-create</code>）の既定値は <code>self</code>。親ページと Keycloak が同一オリジンのため、iframe に <code>allow</code> 属性を付けずに登録・認証ができる（R-4 の効果）。</td></tr><tr><td>認証器</td><td>プラットフォーム認証器（Windows Hello、Touch ID 等）、スマートフォン（ハイブリッド）、セキュリティキーのいずれか。</td></tr></tbody></table></div>
+<h3 id="5-6-マイページでのパスキー管理-r-7">5.6 マイページでのパスキー管理（R-7）</h3>
+<h4 id="5-6-1-方式">5.6.1 方式</h4>
+<div class="table-wrap"><table><thead><tr><th>操作</th><th>方式</th><th>理由</th></tr></thead><tbody><tr><td>一覧</td><td>dummy-app がユーザー本人のアクセストークンで Account REST API を呼ぶ（4.5）</td><td>管理者権限を使わず、本人のクレデンシャルだけを参照する。トークンはブラウザに渡さない。</td></tr><tr><td>登録</td><td>AIA <code>kc_action=webauthn-register-passwordless</code> をモーダル iframe 内で実行</td><td>WebAuthn のチャレンジ生成・検証は RP（Keycloak）が行うため、登録画面は Keycloak が提供する。</td></tr><tr><td>削除</td><td>AIA <code>kc_action=delete_credential:&lt;クレデンシャル ID&gt;</code> をモーダル iframe 内で実行</td><td>削除確認と（必要に応じた）再認証を Keycloak に任せる。</td></tr></tbody></table></div>
+<p>AIA の認可リクエストは mod_auth_openidc に開始させる（state・nonce・PKCE を mod_auth_openidc が管理するため）。mod_auth_openidc のサードパーティ起動ログイン（<code>redirect_uri?iss=...&amp;target_link_uri=...</code>）に <code>auth_request_params</code> を付けると、その値が認可リクエストに追加される。</p>
+<pre><code>/app/protected/redirect_uri
+  ?iss=https://example.com/auth/realms/demo
+  &amp;target_link_uri=https://example.com/app/protected/action-complete
+  &amp;auth_request_params=kc_action%3Dwebauthn-register-passwordless   （URL エンコード）</code></pre>
+<p>AIA 完了後、Keycloak は通常のログインと同様に認可コードを返し、mod_auth_openidc はトークンを取得し直してセッションを更新する。完了・キャンセルの結果（<code>kc_action_status</code>）はアプリに渡らないため、マイページはモーダルを閉じたときに必ず一覧を再取得する。</p>
+<h4 id="5-6-2-一覧表示フロー">5.6.2 一覧表示フロー</h4>
+<figure class="diagram"><pre class="mermaid">sequenceDiagram
+    autonumber
+    participant U as ブラウザ（/app/mypage）
+    participant A as Apache + mod_auth_openidc
+    participant D as dummy-app
+    participant K as Keycloak
+
+    U-&gt;&gt;A: fetch /app/protected/api/passkeys（XHR）
+    A-&gt;&gt;A: セッション確認（期限が近ければアクセストークンをリフレッシュ）
+    A-&gt;&gt;D: プロキシ（OIDC_CLAIM_* / OIDC_access_token ヘッダー付与）
+    D-&gt;&gt;K: GET /auth/realms/demo/account/credentials?type=webauthn-passwordless&lt;br/&gt;Authorization: Bearer（バックチャネル）
+    K--&gt;&gt;D: クレデンシャル一覧
+    D--&gt;&gt;U: 200 JSON → 一覧表示</pre></figure>
+<h4 id="5-6-3-登録-削除フロー-aia">5.6.3 登録・削除フロー（AIA）</h4>
+<figure class="diagram"><pre class="mermaid">sequenceDiagram
+    autonumber
+    participant U as ブラウザ（親: /app/mypage）
+    participant F as ブラウザ（モーダル iframe）
+    participant N as 認証器
+    participant A as Apache + mod_auth_openidc
+    participant K as Keycloak
+
+    U-&gt;&gt;F: モーダルを開き iframe src=U-12（auth_request_params=kc_action=...）
+    F-&gt;&gt;A: GET /app/protected/redirect_uri?iss=...&amp;target_link_uri=...&amp;auth_request_params=...
+    A--&gt;&gt;F: 302 → 認可エンドポイント（state, nonce, PKCE, kc_action）
+    F-&gt;&gt;K: GET 認可エンドポイント（Apache 経由、SSO Cookie 付き）
+    opt 前回の認証から max_auth_age（既定 300 秒）経過
+        K--&gt;&gt;F: SC-K4 再認証画面（パスキー / パスワード）
+        F-&gt;&gt;K: 再認証
+    end
+    alt 登録（webauthn-register-passwordless）
+        K--&gt;&gt;F: SC-K2 パスキー登録画面
+        F-&gt;&gt;N: navigator.credentials.create()（rpId=example.com）
+        N--&gt;&gt;F: 公開鍵クレデンシャル
+        F-&gt;&gt;K: POST 登録
+    else 削除（delete_credential:&lt;ID&gt;）
+        K--&gt;&gt;F: SC-K3 削除確認画面
+        F-&gt;&gt;K: POST 確認（削除）
+    end
+    K--&gt;&gt;F: 302 → /app/protected/redirect_uri?code=...&amp;kc_action_status=success
+    F-&gt;&gt;A: GET redirect_uri
+    A-&gt;&gt;K: POST /token（バックチャネル）
+    A--&gt;&gt;F: 302 → /app/protected/action-complete（セッション更新）
+    F-&gt;&gt;A: GET /app/protected/action-complete → SC-5
+    F-&gt;&gt;U: postMessage(&quot;action-complete&quot;)
+    U-&gt;&gt;U: モーダルを閉じ、5.6.2 で一覧を再取得</pre></figure>
+<p>キャンセル（SC-K2 / SC-K3 の Cancel）時も <code>kc_action_status=cancelled</code> で同じ経路を戻る。</p>
+<h4 id="5-6-4-前提条件">5.6.4 前提条件</h4>
+<div class="table-wrap"><table><thead><tr><th>項目</th><th>内容</th></tr></thead><tbody><tr><td>ユーザーのロール</td><td>Account REST API の呼び出しには <code>account</code> クライアントのロール <code>view-profile</code> / <code>manage-account</code> が必要。レルムのデフォルトロール <code>default-roles-demo</code> に含まれる。レルムインポートで作成したユーザーには自動付与されないため、<code>demo-realm.json</code> のユーザーに <code>realmRoles: [&quot;default-roles-demo&quot;]</code> を指定している。このロールがあるとアクセストークンの <code>aud</code> に <code>account</code> が入る。</td></tr><tr><td>必須アクション</td><td><code>webauthn-register-passwordless</code> と <code>delete_credential</code> が有効であること（既定で有効）。</td></tr><tr><td>重複登録の回避</td><td>パスワードレス WebAuthn ポリシーの「同じ認証器での登録を回避する」を有効にする（5.7.4 D-1）。</td></tr><tr><td>iframe</td><td>5.5.4 と同じく、同一オリジンのため <code>allow</code> 属性なしで WebAuthn の登録ができる。</td></tr></tbody></table></div>
+<h3 id="5-7-パスキーの利用パターンと振る舞い">5.7 パスキーの利用パターンと振る舞い</h3>
+<h4 id="5-7-1-前提となるパスキーの性質">5.7.1 前提となるパスキーの性質</h4>
+<p>ユースケースごとの振る舞いは、以下の性質から決まる。各性質の根拠となる仕様の記載内容は 5.7.2 に示す。</p>
+<div class="table-wrap"><table><thead><tr><th>No</th><th>性質</th><th>本構成への影響</th></tr></thead><tbody><tr><td>P-1</td><td>パスキーは「認証器内の秘密鍵」と「Keycloak に保存された公開鍵」の組で成り立つ。どちらか一方だけを削除できる。</td><td>マイページで削除すると Keycloak 側だけが消え、端末の秘密鍵は残る（逆も同様）。</td></tr><tr><td>P-2</td><td>WebAuthn には、サイト（RP）が端末内のパスキーを列挙・削除する手段がない（プライバシー保護のため）。</td><td>アプリ・Keycloak から端末内のパスキーは削除できない。端末側の削除はユーザーの操作で行う。</td></tr><tr><td>P-3</td><td>パスキーでのログイン（自動入力・「Sign in with Passkey」）はユーザー名が未確定の段階で行うため、Keycloak は使用可能なパスキーを指定しない（<code>allowCredentials</code> なし）。</td><td>端末内にある <code>example.com</code> 用のパスキーが、Keycloak に登録済みかどうかに関係なくすべてログイン候補に表示される。</td></tr><tr><td>P-4</td><td>パスキーは保存先によって、作成した端末だけで使えるもの（Windows Hello、セキュリティキー等）と、同期されて他の端末でも使えるもの（Google パスワード マネージャー、iCloud キーチェーン等）がある。</td><td>「認証器」の単位は、前者は端末、後者は同期アカウントになる。</td></tr><tr><td>P-5</td><td>認証器はパスキーを「RP ID とユーザーハンドル（Keycloak のユーザー ID）の組」をキーにして保存するため、同じ組のパスキーを新しく作ると既存のものを上書きする（仕様の認証器モデル上の動作）。</td><td>対策なしで同じ認証器に2回登録すると、Keycloak には2件残るのに、古い1件は端末から消えて使えなくなる。5.7.4 の設定でこれを防ぐ。</td></tr><tr><td>P-6</td><td>選択画面に表示されるのはユーザー名（<code>demo</code>）と保存先（Windows Hello 等）で、Keycloak 側のラベル（登録時に付けた名前）は表示されない。</td><td>複数のパスキーがある場合、ユーザーは保存先で見分ける。</td></tr></tbody></table></div>
+<h4 id="5-7-2-仕様上の根拠">5.7.2 仕様上の根拠</h4>
+<p>5.7.1 の各性質と、5.7.3 の振る舞いの根拠となる W3C WebAuthn 仕様の記載内容を示す。原文は英語のまま抜粋し、要旨を付す。</p>
+<p>参照仕様：W3C「Web Authentication: An API for accessing Public Key Credentials - Level 3」W3C Recommendation, 25 August 2026（<a href="https://www.w3.org/TR/2026/REC-webauthn-3-20260825/">https://www.w3.org/TR/2026/REC-webauthn-3-20260825/</a>）。以下「§」は同仕様の節番号。パスキーは同仕様の Discoverable Credential（§4 用語）の別名である。</p>
+<div class="table-wrap"><table><thead><tr><th>性質</th><th>仕様の該当箇所</th><th>記載内容（原文抜粋）</th><th>要旨</th></tr></thead><tbody><tr><td>P-1</td><td>§4 用語「Credential Key Pair / Credential Public Key / Credential Private Key」</td><td>&quot;A credential key pair is a pair of asymmetric cryptographic keys generated by an authenticator and scoped to a specific WebAuthn Relying Party.&quot; &quot;The credential public key is returned to the Relying Party during a registration ceremony.&quot; &quot;The credential private key is bound to a particular authenticator - its managing authenticator - and is expected to never be exposed to any other party, not even to the owner of the authenticator.&quot;</td><td>鍵ペアは認証器が生成し、公開鍵は RP（Keycloak）へ渡され、秘密鍵は認証器から出ない。保存場所が別々なので、片方だけを削除できる。</td></tr><tr><td>P-2</td><td>§5.1.10 Signal Credential Changes to the Authenticator</td><td>&quot;WebAuthn Relying Parties may use these signal methods to inform authenticators of the state of public key credentials, so that incorrect or revoked credentials may be updated, removed, or hidden. Clients provide this functionality opportunistically, since an authenticator may not support updating its credentials map or may not be attached at the time the request is made. Furthermore, in order to avoid revealing information about a user&#x27;s credentials without user consent, signal methods do not indicate whether the operation succeeded.&quot;</td><td>RP が認証器に対してできるのは「通知」まで。削除するかどうかは認証器側が決め、成否も RP には返らない。</td></tr><tr><td>P-2</td><td>§14.5.2 Authentication Ceremony Privacy</td><td>&quot;In order to protect users from being identified without consent, implementations ... need to take care to not leak information that could enable a malicious WebAuthn Relying Party to distinguish between these cases ...: A named credential is not available. A named credential is available, but the user does not consent to use it.&quot;</td><td>RP が端末内のクレデンシャルの有無を探れないように設計されている。したがって RP が端末内のパスキーを列挙・削除する API は存在しない。</td></tr><tr><td>P-3</td><td>§4 用語「Discoverable Credential」</td><td>&quot;A Client-side discoverable Public Key Credential Source, or Discoverable Credential for short, is a public key credential source that is discoverable and usable in authentication ceremonies where the Relying Party does not provide any credential IDs, i.e., the Relying Party invokes navigator.credentials.get() with an empty allowCredentials argument. This means that the Relying Party does not necessarily need to first identify the user.&quot;</td><td>パスキーは、RP がクレデンシャル ID を指定せずに（ユーザーを特定せずに）認証を開始できるクレデンシャルである。</td></tr><tr><td>P-3</td><td>§6.3.3 The authenticatorGetAssertion Operation</td><td>&quot;Otherwise (allowCredentialDescriptorList was not supplied), for each key → credSource of this authenticator&#x27;s credentials map, append credSource to credentialOptions. Remove any items from credentialOptions whose rpId is not equal to rpId.&quot; &quot;Prompt the user to select a public key credential source selectedCredential from credentialOptions.&quot;</td><td><code>allowCredentials</code> の指定がなければ、認証器内のその RP ID のパスキーがすべて候補になり、ユーザーが選ぶ。認証器は RP 側で削除済みかどうかを知らないため、削除済みのものも候補に入る。</td></tr><tr><td>P-3</td><td>§5.5 <code>allowCredentials</code></td><td>&quot;If the user account to authenticate is already identified (e.g., if the user has entered a username), then the Relying Party SHOULD use this member to list credential descriptors for credential records in the user account.&quot;</td><td>候補を絞り込めるのは、ユーザーが特定済み（ユーザー名入力後など）で RP が <code>allowCredentials</code> を指定した場合だけである。</td></tr><tr><td>P-4</td><td>§6.1.3 Credential Backup State</td><td>BE=0, BS=0: &quot;The credential is a single-device credential.&quot; BE=1: &quot;The credential is a multi-device credential ...&quot; &quot;When the BE flag is set to 0, the credential is a single-device credential and the generating authenticator will never allow the credential to be backed up. A single-device credential is not resilient to single device loss. Relying Parties SHOULD ensure that each user account has additional authenticators registered and/or an account recovery process in place.&quot;</td><td>パスキーには、作成した端末から出ない single-device credential と、同期される multi-device credential がある（認証器データの BE / BS フラグで区別）。前者は端末紛失に弱いため、RP は追加の認証器の登録か回復手段を用意すべきとされる（UC-10、UC-11 の根拠）。</td></tr><tr><td>P-5</td><td>§6 WebAuthn Authenticator Model</td><td>&quot;Each authenticator stores a credentials map, a map from (rpId, userHandle) to public key credential source.&quot;</td><td>認証器は (RP ID, ユーザーハンドル) をキーにしてパスキーを保存する。</td></tr><tr><td>P-5</td><td>§6.3.2 The authenticatorMakeCredential Operation（保存）</td><td>&quot;If requireResidentKey is true or the authenticator chooses to create a client-side discoverable public key credential source: Let credentialId be a new credential id. ... Let credentials be this authenticator&#x27;s credentials map. Set credentials[(rpEntity.id, userHandle)] to credentialSource.&quot;</td><td>同じキーにパスキーを作ると、既存のエントリが新しいものに置き換わる（上書き）。§6 は抽象モデルだが、認証器が備えるべき論理動作として定義されている。</td></tr><tr><td>P-5（D-1）</td><td>§5.4 <code>excludeCredentials</code></td><td>&quot;The Relying Party SHOULD use this OPTIONAL member to list any existing credentials mapped to this user account (as identified by user.id). This ensures that the new credential is not created on an authenticator that already contains a credential mapped to this user account. If it would be, the client is requested to instead guide the user to use a different authenticator, or return an error if that fails.&quot;</td><td>RP は登録時に、そのユーザーの既存クレデンシャルを <code>excludeCredentials</code> に列挙すべき（SHOULD）とされる。D-1 の設定はこれに従うものである。</td></tr><tr><td>P-5（UC-3）</td><td>§6.3.2 The authenticatorMakeCredential Operation（除外）</td><td>&quot;If looking up descriptor.id in this authenticator returns non-null, and the returned item&#x27;s RP ID and type match rpEntity.id and excludeCredentialDescriptorList.type respectively, then collect an authorization gesture confirming user consent for creating a new credential. The authorization gesture MUST include a test of user presence. If the user confirms consent to create a new credential return an error code equivalent to &quot;InvalidStateError&quot; and terminate the operation.&quot; &quot;Note: The purpose of this authorization gesture is not to proceed with creating a credential, but for privacy reasons to authorize disclosure of the fact that descriptor.id is bound to this authenticator.&quot;</td><td>除外リストのパスキーを持つ認証器は、ユーザーの在席確認を経てから <code>InvalidStateError</code> で作成を拒否する。在席確認は「その認証器に登録済みである」という事実を RP に明かすことへの同意のためである。</td></tr><tr><td>P-6</td><td>§5.4.3 <code>PublicKeyCredentialUserEntity</code>（<code>name</code> / <code>displayName</code>）</td><td>name: &quot;When inherited by PublicKeyCredentialUserEntity, it is a human-palatable identifier for a user account. This identifier is the primary value displayed to users by Clients to help users understand with which user account a credential is associated.&quot; displayName: &quot;A human-palatable name for the user account, intended only for display.&quot;</td><td>選択画面でクライアントが表示するのは、登録時に RP が渡したユーザー名・表示名である。RP がクレデンシャルごとに付けるラベル（Keycloak の「Passkey (Default Label)」等）は登録オプションに含まれないため、選択画面には表示されない。</td></tr><tr><td>UC-6</td><td>§7.2 Verifying an Authentication Assertion</td><td>&quot;If the user was not identified before the authentication ceremony was initiated, verify that response.userHandle is present. Verify that the user account identified by response.userHandle contains a credential record whose id equals credential.rawId.&quot;</td><td>RP は、提示されたクレデンシャル ID が自身のクレデンシャルレコードにあることを検証する。RP 側で削除済みのパスキーはこの検証で失敗する。</td></tr></tbody></table></div>
+<p>補足：</p>
+<ul><li>本構成の Keycloak は、ユーザーハンドルに Keycloak のユーザー ID を使い、登録時の <code>name</code> にユーザー名（<code>demo</code>）を設定する。</li><li>実際の認証器（Windows Hello、Google パスワード マネージャー、iCloud キーチェーン等）の画面表示や上書き・除外時の挙動の細部は実装ごとに異なり得る。本書の記述は仕様に基づくもので、各認証器での実機確認は行っていない。</li></ul>
+<h4 id="5-7-3-ユースケース別の振る舞い">5.7.3 ユースケース別の振る舞い</h4>
+<div class="table-wrap"><table><thead><tr><th>No</th><th>ユースケース</th><th>本構成での振る舞い</th><th>補足・ユーザーへの推奨</th></tr></thead><tbody><tr><td>UC-1</td><td>初回のパスキー登録</td><td>必須アクションを設定されたユーザーがパスワードでログインした直後、iframe 内に SC-K2 が表示される（5.5.2）。マイページの［パスキーを登録］からも登録できる。</td><td>―</td></tr><tr><td>UC-2</td><td>別の端末用にパスキーを追加する</td><td>マイページ［パスキーを登録］で SC-K2 が開く。その端末でマイページを開いて登録するか、OS の選択画面で「別のデバイスを使用」を選び、スマートフォンで QR コードを読み取って登録する。一覧に1件追加される。</td><td>端末ごとに識別しやすい名前を付けて登録する（P-6 により、名前はマイページでの見分けに使う）。</td></tr><tr><td>UC-3</td><td>同じ認証器に2つ目のパスキーを登録しようとする</td><td>登録画面が登録済みパスキーの ID を除外リスト（<code>excludeCredentials</code>）として渡すため、認証器が作成を拒否する。仕様上、認証器は拒否する前にユーザーのタッチ等（ユーザー在席確認）を求めるため、ユーザーが一度操作した後に、ブラウザが「このデバイスには既にパスキーがあります」といった趣旨を表示し、Keycloak の画面はエラー（英語）になる。［閉じる］でモーダルを閉じると一覧を再取得し、件数は変わらない。</td><td>5.7.4 の設定による。同期型（P-4）の場合は、同期アカウント内に既にあれば拒否される。</td></tr><tr><td>UC-4</td><td>同じ端末でパスキーを作り直す</td><td>マイページで古いパスキーを［削除］してから［パスキーを登録］する。削除済みのパスキーは除外リストに入らないため、新規作成できる。端末内の古いパスキーは上書きされるか、併存して残る（UC-6）。</td><td>削除 → 登録の順で操作する。</td></tr><tr><td>UC-5</td><td>マイページでパスキーを削除する</td><td>［削除］でモーダル内に SC-K3（削除確認）が開く。前回の認証から <code>max_auth_age</code>（既定 300 秒）を過ぎていれば、先に SC-K4（再認証）を求める。確認後、Keycloak から削除され、一覧から消える。</td><td>端末内のパスキーは残る（P-1、P-2）。端末側でも削除するよう案内する（下記の削除手順）。</td></tr><tr><td>UC-6</td><td>Keycloak から削除済みのパスキーがログイン候補に出る</td><td>端末に残っているため候補に表示される（P-3）。選択すると、Keycloak に対応するクレデンシャルレコードがないため検証（WebAuthn §7.2）で失敗し、ログイン画面にエラーが表示される。</td><td>別のパスキーかパスワードでログインし直す。端末側のパスキーを削除すれば候補から消える。</td></tr><tr><td>UC-7</td><td>端末側（OS 設定等）だけでパスキーを削除する</td><td>Keycloak には残り、マイページの一覧にも表示され続ける。その端末ではそのパスキーを使えない。</td><td>マイページからも削除する。</td></tr><tr><td>UC-8</td><td>複数のパスキーを登録した状態でログインする</td><td>自動入力・「Sign in with Passkey」のどちらも、OS／ブラウザの選択画面に端末内の候補が並び、どれを選んでもログインできる（Keycloak に登録済みのもの）。</td><td>―</td></tr><tr><td>UC-9</td><td>同期型パスキーを使う</td><td>同じ同期アカウントでサインインしている他の端末でもそのまま使える。マイページ上は1件のまま。</td><td>―</td></tr><tr><td>UC-10</td><td>すべてのパスキーを削除する</td><td>削除できる（最後の1件の削除も制限しない）。パスワードでのログインは引き続き可能なので、締め出されない。</td><td>―</td></tr><tr><td>UC-11</td><td>端末を紛失した</td><td>別の端末からパスキー（同期型・別の認証器）またはパスワードでログインし、マイページで紛失した端末のパスキーを削除する。以降、その端末のパスキーではログインできない。</td><td>紛失に備え、2つ以上の認証器にパスキーを登録しておく。</td></tr><tr><td>UC-12</td><td>ログインから時間が経ってから登録・削除する</td><td>前回の認証から <code>max_auth_age</code>（既定 300 秒）を過ぎていれば、モーダル内で再認証（パスキーまたはパスワード）を求められる。</td><td>―</td></tr><tr><td>UC-13</td><td>登録・削除の途中でやめる</td><td>SC-K2 / SC-K3 の Cancel、またはモーダルの［閉じる］／Esc でやめられる。いずれの場合も一覧を再取得し、変更はない。ログイン状態は保たれる。</td><td>―</td></tr></tbody></table></div>
+<p>端末側のパスキー削除手順（ユーザー向け案内）：</p>
+<div class="table-wrap"><table><thead><tr><th>保存先</th><th>削除場所</th></tr></thead><tbody><tr><td>Windows Hello</td><td>設定 → アカウント → パスキー</td></tr><tr><td>Google パスワード マネージャー（Chrome）</td><td><code>chrome://password-manager/passwords</code></td></tr><tr><td>iCloud キーチェーン（iPhone / Mac）</td><td>パスワード アプリ</td></tr></tbody></table></div>
+<h4 id="5-7-4-設計上の考慮点">5.7.4 設計上の考慮点</h4>
+<div class="table-wrap"><table><thead><tr><th>No</th><th>考慮点</th><th>採用した方式</th><th>理由</th></tr></thead><tbody><tr><td>D-1</td><td>同じ認証器への重複登録（P-5）</td><td>パスワードレス WebAuthn ポリシー「同じ認証器での登録を回避する」を有効にする（<code>webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister=true</code>）。登録画面は、ユーザーの登録済みパスキーの WebAuthn クレデンシャル ID を <code>excludeCredentialIds</code> として認証器に渡す。</td><td>上書きによって Keycloak に使えないパスキーが残る状態を、登録の時点で防ぐ。Keycloak から削除済みのパスキーは除外リストに入らないため、作り直し（UC-4）は妨げない。</td></tr><tr><td>D-2</td><td>削除時の誤操作・なりすまし</td><td>削除は AIA <code>delete_credential</code> で行い、Keycloak の確認画面と、<code>max_auth_age</code> 経過時の再認証を挟む。</td><td>アプリに管理者権限を持たせず、本人確認を Keycloak に任せる（S-9）。</td></tr><tr><td>D-3</td><td>登録・削除の結果の取得</td><td>結果（<code>kc_action_status</code>）は mod_auth_openidc が受け取りアプリに渡らないため、モーダルを閉じるたびに一覧を再取得する。</td><td>成功・キャンセル・エラーのどの場合も、表示を Keycloak の状態に合わせる。</td></tr><tr><td>D-4</td><td>最後のパスキーの削除</td><td>制限しない。</td><td>パスワードログインを残しており、パスキーが0件でも締め出されない（UC-10）。</td></tr><tr><td>D-5</td><td>端末に残る無効なパスキー（UC-6）</td><td>本バージョンでは対処しない（ユーザーによる端末側の削除に委ねる）。</td><td>P-2 によりサーバーからは削除できない。Keycloak 26.8.1 は WebAuthn Signal API を使っていない（テーマ・サービスの jar を検索して確認済み）。</td></tr><tr><td>D-6</td><td>パスキーの識別</td><td>一覧には Keycloak 側のラベルと登録日時を表示する。ラベルの変更機能は設けない。</td><td>選択画面にはラベルが表示されない（P-6）ため、ラベルはマイページでの識別にだけ使う。</td></tr></tbody></table></div>
+<h4 id="5-7-5-今後の検討事項">5.7.5 今後の検討事項</h4>
+<div class="table-wrap"><table><thead><tr><th>No</th><th>項目</th><th>内容</th></tr></thead><tbody><tr><td>F-1</td><td>WebAuthn Signal API</td><td>登録・削除の後にマイページから <code>PublicKeyCredential.signalAllAcceptedCredentials()</code> で有効なパスキーの一覧を通知すると、対応する認証器（Google パスワード マネージャー、Apple 等）が無効なパスキーを削除・非表示にする（UC-6 の軽減）。未対応の環境では何も起きない。実装には、WebAuthn のクレデンシャル ID とユーザーハンドルをアプリで取得する方法の確認が必要。ログイン失敗時の <code>signalUnknownCredential()</code> は Keycloak のログインテーマのカスタマイズが必要。</td></tr><tr><td>F-2</td><td>マイページでの案内</td><td>登録ボタン付近に「同じ端末で作り直す場合は先に削除する」（UC-4）、削除後に「端末側のパスキーも削除する」（UC-5）の案内を表示する。</td></tr><tr><td>F-3</td><td>Keycloak 画面の日本語化</td><td>SC-K2〜SC-K4 とエラー画面は英語表示。demo レルムの国際化を有効にすれば日本語化できる。</td></tr></tbody></table></div>
+<h2 id="6-設定仕様">6. 設定仕様</h2>
+<h3 id="6-1-keycloak">6.1 Keycloak</h3>
+<div class="table-wrap"><table><thead><tr><th>項目</th><th>設定値</th><th>備考</th></tr></thead><tbody><tr><td>バージョン</td><td>26.8.1</td><td></td></tr><tr><td>起動モード</td><td><code>start --import-realm</code>（本番モード）</td><td>起動時に <code>keycloak/import/*.json</code> を取り込む。既存レルムは上書きしない。</td></tr><tr><td><code>KC_HTTP_RELATIVE_PATH</code></td><td><code>/auth</code></td><td>Keycloak の全エンドポイントを <code>/auth</code> 配下で提供する。</td></tr><tr><td><code>KC_HOSTNAME</code></td><td><code>PUBLIC_BASE_URL</code> + <code>/auth</code>（例 <code>https://example.com/auth</code>）</td><td>URL 形式で指定し、バックチャネル経由でも issuer を <code>https://example.com/auth/realms/demo</code> に固定する。</td></tr><tr><td><code>KC_PROXY_HEADERS</code></td><td><code>xforwarded</code></td><td></td></tr><tr><td><code>KC_HTTP_ENABLED</code></td><td><code>true</code></td><td>TLS は Apache で終端。8080 は Docker ネットワーク内のみ。</td></tr></tbody></table></div>
+<p>レルム <code>demo</code>（<code>keycloak/import/demo-realm.json</code>）：</p>
+<div class="table-wrap"><table><thead><tr><th>項目</th><th>設定値</th></tr></thead><tbody><tr><td><code>sslRequired</code></td><td><code>external</code></td></tr><tr><td><code>X-Frame-Options</code></td><td><code>SAMEORIGIN</code></td></tr><tr><td><code>Content-Security-Policy</code></td><td><code>frame-src &#x27;self&#x27;; frame-ancestors &#x27;self&#x27;; object-src &#x27;none&#x27;;</code></td></tr><tr><td>ユーザー登録 / パスワードリセット</td><td>無効</td></tr><tr><td>パスワードレス WebAuthn ポリシー：パスキー</td><td>有効（<code>webAuthnPolicyPasswordlessPasskeysEnabled=true</code>）</td></tr><tr><td>同：RP 名</td><td><code>Dummy App</code></td></tr><tr><td>同：RP ID</td><td>空欄（アクセス中のホスト名 <code>example.com</code>）</td></tr><tr><td>同：Resident Key（発見可能なクレデンシャル）</td><td><code>required</code></td></tr><tr><td>同：ユーザー検証</td><td><code>required</code></td></tr><tr><td>同：署名アルゴリズム</td><td><code>ES256</code>, <code>RS256</code>（既定）</td></tr><tr><td>同：同じ認証器での登録を回避する</td><td>有効（<code>webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister=true</code>）。既存レルムにも <code>configure.sh</code> が起動のたびに適用する</td></tr><tr><td>ログイン画面の言語</td><td>英語（既定。国際化は未設定）</td></tr></tbody></table></div>
+<p>クライアント <code>dummy-app</code>：</p>
+<div class="table-wrap"><table><thead><tr><th>項目</th><th>設定値</th></tr></thead><tbody><tr><td>クライアント種別</td><td>コンフィデンシャル（<code>client-secret</code>）</td></tr><tr><td>フロー</td><td>Standard Flow のみ（Implicit / Direct Access Grants 無効）</td></tr><tr><td>PKCE</td><td><code>S256</code> 必須</td></tr><tr><td>Root URL</td><td><code>PUBLIC_BASE_URL</code></td></tr><tr><td>Valid redirect URIs</td><td><code>/app/protected/redirect_uri</code></td></tr><tr><td>Valid post logout redirect URIs</td><td><code>/app/*</code></td></tr><tr><td>クライアントシークレット</td><td>環境変数 <code>OIDC_CLIENT_SECRET</code></td></tr></tbody></table></div>
+<p>テストユーザー：<code>demo</code>（パスワードは <code>DEMO_USER_PASSWORD</code>、メール <code>demo@example.com</code>、必須アクション <code>webauthn-register-passwordless</code>、レルムロール <code>default-roles-demo</code>）</p>
+<p>master レルム（<code>keycloak/init/configure.sh</code> が起動のたびに適用。インポートは既存の master レルムに反映されないため）。同スクリプトは demo レルムの「同じ認証器での登録を回避する」も有効にする（インポート済みの既存レルムに反映するため）：</p>
+<div class="table-wrap"><table><thead><tr><th>項目</th><th>設定値</th><th>備考</th></tr></thead><tbody><tr><td>国際化</td><td>有効</td><td></td></tr><tr><td>対応ロケール</td><td><code>ja</code> のみ</td><td>ブラウザの言語設定に関係なく、管理コンソールとそのログイン画面を日本語で表示する</td></tr><tr><td>既定ロケール</td><td><code>ja</code></td><td></td></tr><tr><td>管理者ユーザーの <code>locale</code> 属性</td><td><code>ja</code></td><td></td></tr></tbody></table></div>
+<h3 id="6-2-mod_auth_openidc-apache-keycloak-proxy-conf">6.2 mod_auth_openidc（<code>apache/keycloak-proxy.conf</code>）</h3>
+<div class="table-wrap"><table><thead><tr><th>ディレクティブ</th><th>設定値</th><th>備考</th></tr></thead><tbody><tr><td><code>OIDCProviderIssuer</code></td><td><code>${PUBLIC_BASE_URL}/auth/realms/demo</code></td><td></td></tr><tr><td><code>OIDCProviderAuthorizationEndpoint</code></td><td><code>${PUBLIC_BASE_URL}/auth/realms/demo/protocol/openid-connect/auth</code></td><td>フロントチャネル</td></tr><tr><td><code>OIDCProviderEndSessionEndpoint</code></td><td><code>${PUBLIC_BASE_URL}/auth/realms/demo/protocol/openid-connect/logout</code></td><td>フロントチャネル</td></tr><tr><td><code>OIDCProviderTokenEndpoint</code></td><td><code>http://keycloak:8080/auth/realms/demo/protocol/openid-connect/token</code></td><td>バックチャネル</td></tr><tr><td><code>OIDCProviderJwksUri</code></td><td><code>http://keycloak:8080/auth/realms/demo/protocol/openid-connect/certs</code></td><td>バックチャネル</td></tr><tr><td><code>OIDCProviderUserInfoEndpoint</code></td><td><code>http://keycloak:8080/auth/realms/demo/protocol/openid-connect/userinfo</code></td><td>バックチャネル</td></tr><tr><td><code>OIDCProviderTokenEndpointAuth</code></td><td><code>client_secret_basic</code></td><td></td></tr><tr><td><code>OIDCClientID</code> / <code>OIDCClientSecret</code></td><td><code>dummy-app</code> / <code>${OIDC_CLIENT_SECRET}</code></td><td></td></tr><tr><td><code>OIDCRedirectURI</code></td><td><code>/app/protected/redirect_uri</code></td><td></td></tr><tr><td><code>OIDCScope</code></td><td><code>openid profile email</code></td><td></td></tr><tr><td><code>OIDCPKCEMethod</code></td><td><code>S256</code></td><td></td></tr><tr><td><code>OIDCSessionType</code></td><td><code>server-cache</code>（共有メモリ）</td><td></td></tr><tr><td><code>OIDCSessionInactivityTimeout</code></td><td>1800 秒</td><td></td></tr><tr><td><code>OIDCSessionMaxDuration</code></td><td>28800 秒</td><td></td></tr><tr><td><code>OIDCCookie</code> / <code>OIDCCookiePath</code></td><td><code>mod_auth_openidc_session</code> / <code>/app/</code></td><td>Keycloak の Cookie とパスを分離</td></tr><tr><td><code>OIDCCookieSameSite</code></td><td><code>On</code>（Lax）</td><td>同一サイトのため iframe 内でも送信される</td></tr><tr><td><code>OIDCRemoteUserClaim</code></td><td><code>preferred_username</code></td><td></td></tr><tr><td><code>OIDCPassClaimsAs</code></td><td><code>headers</code></td><td></td></tr><tr><td><code>OIDCPassAccessToken</code></td><td><code>On</code></td><td>アクセストークンを <code>OIDC_access_token</code> ヘッダーでアプリへ渡す（5.4）</td></tr><tr><td><code>OIDCRefreshAccessTokenBeforeExpiry</code></td><td>30 秒</td><td>アクセストークン（既定の有効期限 5 分）を期限前にリフレッシュする</td></tr><tr><td><code>OIDCUnAuthAction</code></td><td><code>401</code> ＋ iframe 許可の判定式</td><td>5.3 参照</td></tr></tbody></table></div>
+<p>OP メタデータの自動取得（<code>OIDCProviderMetadataURL</code>）は使わず、エンドポイントを個別に指定している。ブラウザ向けは公開 URL、サーバ間通信は Docker 内部の <code>keycloak:8080</code> を使い分けるためである。</p>
+<h3 id="6-3-環境変数-env">6.3 環境変数（<code>.env</code>）</h3>
+<div class="table-wrap"><table><thead><tr><th>変数</th><th>既定値</th><th>用途</th></tr></thead><tbody><tr><td><code>PUBLIC_BASE_URL</code></td><td><code>https://example.com</code></td><td>公開 URL。<code>KC_HOSTNAME</code>（+ <code>/auth</code>）、issuer、Root URL に使用。</td></tr><tr><td><code>OIDC_CLIENT_SECRET</code></td><td>―</td><td>クライアント <code>dummy-app</code> のシークレット（Keycloak と Apache で共有）</td></tr><tr><td><code>OIDC_CRYPTO_PASSPHRASE</code></td><td>―</td><td>mod_auth_openidc の Cookie / state 暗号化キー</td></tr><tr><td><code>DEMO_USER_PASSWORD</code></td><td>―</td><td>テストユーザー <code>demo</code> のパスワード</td></tr><tr><td><code>KEYCLOAK_ADMIN</code> / <code>KEYCLOAK_ADMIN_PASSWORD</code></td><td>―</td><td>Keycloak 初期管理者</td></tr><tr><td><code>POSTGRES_DB</code> / <code>POSTGRES_USER</code> / <code>POSTGRES_PASSWORD</code></td><td>―</td><td>DB 接続</td></tr><tr><td><code>HTTP_PORT</code> / <code>HTTPS_PORT</code></td><td><code>80</code> / <code>443</code></td><td>ホスト側の公開ポート</td></tr></tbody></table></div>
+<hr>
+<h2 id="7-セキュリティ上の考慮事項">7. セキュリティ上の考慮事項</h2>
+<div class="table-wrap"><table><thead><tr><th>No</th><th>項目</th><th>内容</th></tr></thead><tbody><tr><td>S-1</td><td>同一オリジン共有のリスク</td><td>ダミーアプリと Keycloak は同一オリジンのため、<strong>ダミーアプリに XSS があると Keycloak のログイン画面・管理コンソールも同じオリジンで操作され得る</strong>。アプリ側の出力エスケープと CSP を徹底すること。本番では管理コンソール（<code>/auth/admin/</code>）へのアクセス元制限を推奨する。</td></tr><tr><td>S-2</td><td>クリックジャッキング</td><td>Keycloak は <code>frame-ancestors &#x27;self&#x27;</code> を維持しており、他オリジンからの埋め込みは引き続き拒否される。</td></tr><tr><td>S-3</td><td>postMessage</td><td>親は <code>event.origin === location.origin</code> を確認し、送信側も宛先オリジンを明示する。</td></tr><tr><td>S-4</td><td>ヘッダー偽装</td><td><code>OIDC_CLAIM_*</code> は <code>/app/protected/*</code> でのみ信頼する（5.4）。</td></tr><tr><td>S-5</td><td>秘密情報</td><td>クライアントシークレット・暗号化キー・パスワードは <code>.env</code> で管理し、リポジトリに含めない（<code>.gitignore</code> 済み）。</td></tr><tr><td>S-6</td><td>TLS / ローカル CA</td><td>ローカル CA は名前制約（<code>nameConstraints=permitted;DNS:example.com</code>）により <code>example.com</code> 以外の証明書を発行できない。ただし CA を信頼した端末では、<code>apache/certs/ca.key</code> を持つ者が <code>example.com</code> の証明書を発行できるため、<code>ca.key</code> は厳重に管理する（<code>.gitignore</code> 済み）。本番では正規証明書に差し替える。</td></tr><tr><td>S-7</td><td>トークン</td><td>トークンはブラウザに渡さず、Apache のサーバ側セッションに保持する。アクセストークンは Docker ネットワーク内でのみ dummy-app に渡し、dummy-app はそれをログやレスポンスに出力しない。</td></tr><tr><td>S-9</td><td>パスキーの登録・削除</td><td>削除は Keycloak の確認画面を経由し、前回の認証から <code>max_auth_age</code> を過ぎていれば再認証を求める。アプリは管理者権限を持たず、本人のアクセストークンでの参照のみ行う。</td></tr><tr><td>S-10</td><td>AIA の起動 URL</td><td>U-12 は第三者のサイトからでも開始できるが、実行されるのはログイン中の本人による Keycloak 画面上の操作のみで、削除にも確認画面を挟む。<code>target_link_uri</code> は mod_auth_openidc が自ホストに限定する。</td></tr><tr><td>S-8</td><td>パスキー</td><td>秘密鍵は認証器内に保持され、サーバーには公開鍵のみ保存される。RP ID（<code>example.com</code>）に紐付くため、他ドメインのフィッシングサイトでは使えない。</td></tr></tbody></table></div>
+<hr>
+<h2 id="8-制約事項-運用上の注意">8. 制約事項・運用上の注意</h2>
+<ul><li><code>OIDCSessionType server-cache</code>（共有メモリ）のため、<strong>Apache の再起動で RP セッションは失われ</strong>、再ログインが必要になる（Keycloak 側のセッションが残っていればパスワード入力は省略される）。Apache を冗長化する場合は Redis 等のキャッシュに変更する。</li><li><code>HTTPS_PORT</code> を 443 以外にする場合は、<code>PUBLIC_BASE_URL</code> にポートを含め（例 <code>https://example.com:8443</code>）、<code>apache/keycloak-proxy.conf</code> の <code>X-Forwarded-Port</code> と 80→443 のリダイレクト先も合わせて変更する。</li><li><code>example.com</code> は名前解決のため、ブラウザを動かす OS の hosts ファイルに <code>127.0.0.1 example.com</code> を登録して利用する。コンテナ間通信（バックチャネル）は <code>keycloak:8080</code> を使うため、コンテナ内での <code>example.com</code> の名前解決は不要。</li><li>ホスト名を変更する場合は、<code>PUBLIC_BASE_URL</code> と <code>apache/keycloak-proxy.conf</code> の <code>ServerName</code> / リダイレクト先を一致させ、<code>apache/gen-certs.sh &lt;新ホスト名&gt;</code> で証明書を作り直す（CA の名前制約もホスト名ごとのため、<code>apache/certs/</code> を削除してから実行し、新しい <code>ca.crt</code> を信頼させ直す）。登録済みのパスキーは RP ID が変わるため使えなくなる。</li><li>パスキーを使う端末では、<code>apache/certs/ca.crt</code> を OS（Firefox は独自ストア）の信頼されたルート証明機関に登録する必要がある。サーバー証明書の有効期限は 397 日で、<code>apache/gen-certs.sh</code> の再実行で CA を変えずに再発行できる。</li><li>demo レルムのログイン画面（パスキー登録画面を含む）は英語表示。日本語化する場合は demo レルムの国際化を有効にする。</li><li>レルムのインポートは初回のみ反映される（既存レルムは上書きしない）。レルム定義を変更した場合は、管理コンソールで変更するか、レルムを削除してから再起動する。</li><li>v1.1 以前の環境では、<code>demo</code> ユーザーに <code>default-roles-demo</code> が付与されておらず、マイページの一覧取得が 502 になる。管理コンソールでユーザーの「ロールマッピング」に <code>default-roles-demo</code> を割り当てるか、<code>docker compose down -v</code> で作り直す。</li><li>パスキーの登録・削除を繰り返すテストでは、実際の端末に無効なパスキーがたまる（UC-6）。Chrome / Edge の DevTools の WebAuthn パネル（More tools → WebAuthn）で仮想認証器（Protocol：ctap2、Transport：internal、resident keys / user verification 対応）を使うと、端末を汚さずに試せる。DevTools を閉じると仮想認証器ごと消える。</li><li>Keycloak 26.0 → 26.8.1 の更新では、起動時に DB スキーマが自動マイグレーションされる。ロールバックに備え、更新前に DB をバックアップすること。</li></ul>
+</article>
+</main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+  if (window.mermaid) {
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    mermaid.initialize({ startOnLoad: true, theme: dark ? "dark" : "default", securityLevel: "strict" });
+  }
+  // Highlight the current section in the table of contents.
+  const links = new Map([...document.querySelectorAll("nav a")].map(a => [a.hash.slice(1), a]));
+  const observer = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      links.forEach(a => a.classList.remove("active"));
+      links.get(e.target.id)?.classList.add("active");
+    }
+  }, { rootMargin: "0px 0px -75% 0px" });
+  document.querySelectorAll("h2[id], h3[id]").forEach(h => observer.observe(h));
+</script>
+</body>
+</html>
